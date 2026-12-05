@@ -662,6 +662,10 @@ Opens a dedicated connection for request-response."
 (defun blast--on-text-change ()
   "Handle text change activity."
   (unless (blast--ignored-buffer-p)
+    ;; Idle termination clears the session even when the buffer stays open.
+    ;; Resume before collecting metrics, which session initialization resets.
+    (unless blast--current-session
+      (blast--on-buffer-activity))
     (setq blast--last-activity (float-time))
     (let* ((filepath (buffer-file-name))
            (filetype (blast--normalize-filetype major-mode))
