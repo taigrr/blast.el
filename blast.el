@@ -545,11 +545,13 @@ Opens a dedicated connection for request-response."
     (blast--clock-out-current)
     (let ((activities (blast--build-activities)))
       (when activities
-        (let ((keys (mapcar (lambda (a) (plist-get a :key)) activities)))
+        (let ((sent-keys nil))
           (dolist (activity activities)
-            (blast--send-activity (plist-get activity :payload)))
-          (blast--reset-flushed-metrics keys)
-          (blast--debug "Flushed %d file activities" (length activities)))))
+            (when (blast--send-activity (plist-get activity :payload))
+              (push (plist-get activity :key) sent-keys)))
+          ;; Keep failed sends for the next periodic flush.
+          (blast--reset-flushed-metrics sent-keys)
+          (blast--debug "Flushed %d file activities" (length sent-keys)))))
     (when blast--current-file
       (blast--clock-in blast--current-file))))
 
