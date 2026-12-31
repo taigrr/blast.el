@@ -353,6 +353,57 @@
   (with-temp-buffer
     (should (= (blast--count-words) 0))))
 
+(ert-deftest blast-test-clock-in-records-file-and-time ()
+  "Test clock-in replaces the active file and starts at the current time."
+  (let ((blast--current-file "/tmp/previous.el")
+        (blast--current-file-entered-at 10.0))
+    (cl-letf (((symbol-function 'float-time) (lambda (&optional _) 42.5)))
+      (blast--clock-in "/tmp/current.el")
+      (should (equal blast--current-file "/tmp/current.el"))
+      (should (= blast--current-file-entered-at 42.5)))))
+
+(ert-deftest blast-test-clock-out-accumulates-once ()
+  "Test elapsed time accumulates only on the active file and only once."
+  (let ((blast--file-metrics (make-hash-table :test 'equal))
+        (blast--current-file "/tmp/current.el")
+        (blast--current-file-entered-at 100.0))
+    (let ((current (blast--get-file-metrics "/tmp/current.el" "elisp"))
+          (other (blast--get-file-metrics "/tmp/other.el" "elisp")))
+      (plist-put current :active-seconds 3.0)
+      (plist-put current :action-count 7)
+      (plist-put other :active-seconds 9.0)
+      (cl-letf (((symbol-function 'float-time) (lambda (&optional _) 102.5)))
+        (blast--clock-out-current)
+        (should (= (plist-get current :active-seconds) 5.5))
+        (should-not blast--current-file-entered-at)
+        (blast--clock-out-current)
+        (should (= (plist-get current :active-seconds) 5.5))
+        (should (= (plist-get current :action-count) 7))
+        (should (= (plist-get other :active-seconds) 9.0))
+        (should (equal blast--current-file "/tmp/current.el"))))))
+
+(ert-deftest blast-test-clock-out-nonpositive-elapsed ()
+  "Test equal or backwards clock readings never subtract tracked time."
+  (dolist (now '(100.0 99.5))
+    (let ((blast--file-metrics (make-hash-table :test 'equal))
+          (blast--current-file "/tmp/current.el")
+          (blast--current-file-entered-at 100.0))
+      (let ((metrics (blast--get-file-metrics "/tmp/current.el" "elisp")))
+        (plist-put metrics :active-seconds 3.0)
+        (cl-letf (((symbol-function 'float-time) (lambda (&optional _) now)))
+          (blast--clock-out-current)
+          (should (= (plist-get metrics :active-seconds) 3.0))
+          (should-not blast--current-file-entered-at))))))
+
+(ert-deftest blast-test-clock-out-missing-metrics ()
+  "Test a missing metrics entry clears the clock without creating an entry."
+  (let ((blast--file-metrics (make-hash-table :test 'equal))
+        (blast--current-file "/tmp/missing.el")
+        (blast--current-file-entered-at 100.0))
+    (blast--clock-out-current)
+    (should-not blast--current-file-entered-at)
+    (should (= (hash-table-count blast--file-metrics) 0))))
+
 (ert-deftest blast-test-session-lifecycle ()
   "Test session start and end without socket."
   (let ((blast--current-session nil)
